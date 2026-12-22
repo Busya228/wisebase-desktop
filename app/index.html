@@ -1891,6 +1891,8 @@ button,a,select,label{touch-action:manipulation}
       <div class="theme-picker" id="user-menu" style="width:220px;right:0">
         <div style="font-size:12px;color:var(--t2);padding:2px 4px 10px;border-bottom:1px solid var(--border);margin-bottom:8px;word-break:break-all" id="user-menu-email"></div>
         <div style="font-size:11px;color:var(--t3);margin:-4px 0 8px" id="app-build-stamp" title="Показывает, какая версия файла сейчас открыта — сверьте с той, что вам прислали, чтобы понять, обновился ли сайт"></div>
+        <button id="vault-menu" hidden class="btn btn-ghost btn-sm" style="width:100%;display:none" onclick="closeAllDropdowns();openVault()">Архив клиентской базы</button>
+        <button id="sandbox-menu" class="btn btn-ghost btn-sm" style="width:100%;display:none" onclick="closeAllDropdowns();wisebaseDesktop.action('sandbox')">Тестовое окно без базы</button>
         <button class="btn btn-ghost btn-sm" style="width:100%;justify-content:flex-start;margin-bottom:6px" onclick="exportExcel();closeAllDropdowns()" title="Выгрузить базу в Excel">↑ Excel</button>
         <button class="btn btn-ghost btn-sm" style="width:100%;justify-content:flex-start;margin-bottom:6px" onclick="exportClientsTemplate();closeAllDropdowns()" title="Выгрузить клиентов в формате шаблона импорта">📥 Экспорт клиентов</button>
         <button class="btn btn-ghost btn-sm" style="width:100%;justify-content:flex-start;margin-bottom:6px" onclick="document.getElementById('imp-f').click();closeAllDropdowns()" title="Загрузить базу из Excel">↓ Импорт</button>
@@ -3278,7 +3280,7 @@ let TODAY=today(); // обновляется без перезагрузки п�
 // новой присланной версии). Показывается в Профиле, чтобы можно было сверить «то, что
 // открыто на телефоне» с «тем, что прислали только что» — без гадания, обновился
 // ли сайт после деплоя на хостинг.
-const APP_BUILD='ver 29.2 · прежний интерфейс, импорт исходной формы Excel';
+const APP_BUILD='ver 29.2.9 · архив клиентской базы';
 // Преобразует Date обратно в строку 'YYYY-MM-DD' по ЛОКАЛЬНЫМ компонентам (не UTC) — пара к today().
 function dateToLocalStr(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 // Парсит строку 'YYYY-MM-DD' как ЛОКАЛЬНУЮ дату (полночь по местному времени), а не UTC.
@@ -9354,7 +9356,8 @@ const wbAuthStorage = {
   },
   removeItem(k){ try{ localStorage.removeItem(k); sessionStorage.removeItem(k); }catch(_){} },
 };
-const sb = (typeof supabase !== 'undefined' && supabase && supabase.createClient)
+const wbTestWindow=location.search==='?isolated' && !window.wisebaseDesktop && location.hostname==='127.0.0.1';
+const sb = wbTestWindow ? makeOfflineSbStub() : (typeof supabase !== 'undefined' && supabase && supabase.createClient)
   ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
       global: { fetch: sbFetchWithTimeout },
       auth: { storage: wbAuthStorage, persistSession: true, autoRefreshToken: true },
@@ -11463,6 +11466,9 @@ async function initApp() {
         ownerFilterSel.style.display='none';
       }
     }
+    const archiveBtn=document.getElementById('vault-menu');
+    archiveBtn.hidden=!isAdmin(); archiveBtn.style.display=isAdmin()?'flex':'none';
+    document.getElementById('sandbox-menu').style.display=window.wisebaseDesktop?.isDesktop?'flex':'none';
     const emailEl = document.getElementById('user-menu-email');
     if (emailEl) {
       const _nm = currentProfile?.full_name || '';
@@ -11689,6 +11695,18 @@ function toggleClientFilters(){const p=document.getElementById('page-clients');i
 
 // --- ЗАПУСК ---
 (async () => {
+  if(wbTestWindow){
+    currentUser={id:'demo',email:'demo@example.invalid'};
+    currentProfile={id:'demo',role:'manager',full_name:'Тестовый менеджер'};
+    S.clients=[1,2].map(id=>dbToClient({id,company:'Пример '+id,name:'Контакт '+id,owner_id:'demo',status:'potential'},[]));
+    S.nid.c=3;
+    hideLoginScreen();renderDash();showPage('clients');
+    document.title='Тестовая CRM';
+    const badge=document.createElement('div');
+    badge.style.cssText='position:fixed;bottom:8px;left:8px;background:#834300;color:white;padding:6px 12px;border-radius:8px;z-index:99999;pointer-events:none';
+    badge.textContent='Тест · нет сети · данные исчезнут при закрытии';
+    document.body.append(badge);return;
+  }
   let session = null;
   try{ ({ data: { session } } = await sb.auth.getSession()); }catch(e){ console.warn('Не удалось прочитать сессию:', e); }
   if (session) {
@@ -11751,5 +11769,25 @@ function toggleClientFilters(){const p=document.getElementById('page-clients');i
 
 </script>
 </div><!-- /app-root -->
+<dialog id="vault-dialog" style="color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:16px;width:min(560px,92vw);margin:auto;padding:22px;max-height:90vh;overflow:auto">
+<form id="vault-form"><fieldset id="vault-fields" style="border:none;display:grid;gap:12px;line-height:1.5">
+<h2>Архив клиентской базы</h2>
+<p>Все сотрудники, включая удалённые записи. В архив входят все клиенты, задачи, предложения, история и маршруты при наличии таблицы. Отчёты, журнал, кеш устройств и резервные копии сервера остаются.</p>
+<input id="vault-pw" type="password" autocomplete="new-password" placeholder="Пароль архива · минимум 14 символов">
+<input id="vault-repeat" type="password" autocomplete="new-password" placeholder="Повторите пароль при создании">
+<button type="button" class="btn btn-primary" data-op="export">Сохранить зашифрованный архив</button>
+<input id="vault-file" type="file" accept=".wbvault">
+<button type="button" class="btn btn-ghost" data-op="check">Сверить файл с базой</button>
+<div id="vault-status" role="status" style="white-space:pre-line;font-weight:600"></div>
+<details><summary style="cursor:pointer">Очистка и возврат данных</summary>
+<p>При очистке запись блокируется до возврата того же файла. Потеря пароля или файла может сделать возврат невозможным.</p>
+<label><input id="vault-ready" type="checkbox"> Все сотрудники вышли, очереди синхронизированы, две копии файла и пароль сохранены отдельно.</label>
+<input id="vault-confirm" style="width:100%;margin:12px 0" placeholder="ОЧИСТИТЬ или ВОССТАНОВИТЬ">
+<button type="button" class="btn btn-ghost" style="color:#dc4545" data-op="clear">Очистить таблицы</button>
+<button type="button" class="btn btn-primary" data-op="restore">Восстановить</button>
+</details>
+<button type="button" class="btn btn-ghost" onclick="document.getElementById('vault-dialog').close()">Закрыть</button>
+</fieldset></form></dialog>
+<script src="./vault.js"></script>
 </body>
 </html>

@@ -19,7 +19,7 @@
 // заново наполнит кеш свежим содержимым, а activate() корректно удалит старый.
 // ВАЖНО: при каждом бампе APP_BUILD в index.html меняйте и эту строку тоже —
 // они не связаны программно (Service Worker не видит JS-переменные страницы).
-const CACHE_NAME = 'wisebase-shell-ver2928';
+const CACHE_NAME = 'wisebase-shell-ver2929';
 
 // «Оболочка» — то, без чего приложение не откроется вообще. Кешируем при установке,
 // чтобы это точно было готово ДО первого открытия в офлайне (а не только после
@@ -27,6 +27,7 @@ const CACHE_NAME = 'wisebase-shell-ver2928';
 const SHELL_URLS = [
   './',
   './index.html',
+  './vault.js',
   'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js',
   'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:wght@500&display=swap',

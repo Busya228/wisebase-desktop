@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'supabase/08_archive.sql'
+      - 'supabase/tests/archive.sql'
       - 'app/**'
       - 'main.js'
       - 'preload.js'
@@ -51,6 +53,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Archive SQL round trip (disposable database)
+        run: |
+          docker run -d --name wbcheck --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          trap 'docker rm -f wbcheck' EXIT
+          docker cp supabase wbcheck:/tmp/supabase
+          for i in {1..60}; do docker exec wbcheck pg_isready -U postgres -h 127.0.0.1 && break; sleep 1; done
+          docker exec wbcheck psql -U postgres -v ON_ERROR_STOP=1 -f /tmp/supabase/tests/archive.sql
       - name: Install tests
         working-directory: test
         run: |
@@ -122,12 +131,17 @@ jobs:
       - name: Create draft and upload verified files (single publisher)
         shell: bash
         run: |
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "WiseBase CRM $VERSION" --notes-file RELEASE_NOTES.md
+          jq -n --arg tag "v$VERSION" --arg target "$GITHUB_SHA" --arg title "WiseBase CRM $VERSION" --rawfile notes RELEASE_NOTES.md \
+            '{tag_name:$tag,target_commitish:$target,name:$title,body:$notes,draft:true,prerelease:false}' > draft-request.json
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases" --input draft-request.json > draft-created.json
+          id=$(jq -er 'select(.draft==true) | .id | numbers' draft-created.json)
+          echo "DRAFT_ID=$id" >> "$GITHUB_ENV"
           mapfile -t files < <(node -e 'for(const f of require("./release-inventory.json").files)console.log("release-files/"+f.name)')
           gh release upload "v$VERSION" "${files[@]}" release-inventory.json --repo "$GITHUB_REPOSITORY"
       - name: Verify files uploaded to GitHub before publishing
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" > remote-release.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" > remote-release.json
+          jq -e --arg sha "$GITHUB_SHA" '.target_commitish == $sha' remote-release.json >/dev/null
           node scripts/verify-release-files.js --remote remote-release.json release-inventory.json
       - name: Publish complete release
         run: gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest

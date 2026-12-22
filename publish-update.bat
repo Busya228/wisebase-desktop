@@ -1,89 +1,94 @@
 @echo off
-rem ============================================================
-rem  Выпустить обновление WiseBase CRM: просто запустите этот файл двойным кликом.
-rem  Что делает:
-rem    1) проверяет, что Git установлен и есть что выпускать;
-rem    2) предупреждает, если index.html изменён, а версия кеша в sw.js — нет;
-rem    3) прогоняет автотесты, если на компьютере есть Node.js (необязательно —
-rem       на GitHub тесты всё равно прогонятся перед сборкой);
-rem    4) отправляет изменения на GitHub — дальше сборка и выпуск идут сами.
-rem ============================================================
+setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-setlocal EnableDelayedExpansion
-cd /d "%~dp0"
-
-where git >nul 2>&1
-if errorlevel 1 (
-  if exist "%~dp0Git\cmd\git.exe" (
-    set "PATH=%~dp0Git\cmd;%PATH%"
-  ) else (
-    echo [ОШИБКА] Git не найден. Установите Git: https://git-scm.com/download/win
-    goto :fail
-  )
+cd /d "%~dp0" || goto :fail
+if not exist ".git" goto :folder
+where git >nul 2>nul || goto :nogit
+set "REPO=https://github.com/Busya228/wisebase-desktop.git"
+set "FILES=.github/workflows/release.yml .gitignore ARCHIVE-RU.md RELEASE_NOTES.md app/index.html app/sw.js app/vault.js main.js package-lock.json package.json publish-update.bat supabase/08_archive.sql supabase/tests/archive.sql test/archive.js"
+echo WiseBase CRM - публикация Fix2
+echo Назначение: %REPO%  ветка main
+git symbolic-ref --quiet --short HEAD
+if errorlevel 1 goto :branch
+powershell.exe -NoProfile -NonInteractive -Command "$b=git branch --show-current; if($LASTEXITCODE -ne 0 -or $b -cne 'main'){exit 1}; exit 0"
+if errorlevel 1 goto :branch
+rem Use a fixed HTTPS destination. Validate both effective URLs without printing private settings.
+powershell.exe -NoProfile -NonInteractive -Command "$u=$env:REPO; $f=@(git ls-remote --get-url $u); if($LASTEXITCODE -ne 0 -or $f.Count -ne 1 -or $f[0] -cne $u){exit 1}; $null=git config --get-regexp '^url\..*\.(insteadof|pushinsteadof)$'; if($LASTEXITCODE -ne 1){exit 1}; exit 0"
+if errorlevel 1 goto :url
+for %%F in (%FILES%) do if not exist "%%F" (
+ echo Отсутствует %%F
+ goto :folder
 )
-
-rem Убираем из репозитория папку Git (сама программа Git на компьютере остаётся)
-git rm -r -q --cached Git >nul 2>&1
-
-git add -A
+git var GIT_AUTHOR_IDENT >nul || goto :fail
+git var GIT_COMMITTER_IDENT >nul || goto :fail
+echo Проверяю текущую версию GitHub...
+git fetch --no-tags "%REPO%" refs/heads/main || goto :fail
+git merge-base --is-ancestor FETCH_HEAD HEAD || goto :diverged
 git diff --cached --quiet
-if not errorlevel 1 (
-  echo Нет новых изменений — выпускать нечего.
-  goto :done
-)
-
-rem --- index.html изменён, а CACHE_NAME в sw.js — нет? ---
-set "HTML_CHANGED="
-set "SW_CHANGED="
-for /f "delims=" %%F in ('git diff --cached --name-only') do (
-  if /i "%%F"=="app/index.html" set "HTML_CHANGED=1"
-  if /i "%%F"=="app/sw.js" set "SW_CHANGED=1"
-)
-if defined HTML_CHANGED if not defined SW_CHANGED (
-  echo.
-  echo [ВНИМАНИЕ] Изменён app\index.html, но не изменён app\sw.js.
-  echo            Поднимите номер кеша в app\sw.js: CACHE_NAME = 'wisebase-shell-verNN' ^(+1^),
-  echo            иначе у части пользователей офлайн может открываться старая версия.
-  choice /c 12 /n /m "1 - продолжить выпуск, 2 - отменить: "
-  if errorlevel 2 ( git reset -q & goto :done )
-)
-
-rem --- Автотесты (если есть Node.js и установлены зависимости тестов) ---
-where node >nul 2>&1
-if not errorlevel 1 if exist "test\node_modules\playwright" (
-  echo Запускаю автотесты...
-  node test\run-all.js
-  if errorlevel 1 (
-    echo.
-    echo [ОШИБКА] Тесты не прошли — выпуск остановлен. Подробности: test\last-run-*.log
-    git reset -q
-    goto :fail
-  )
-)
-
-git commit -q -m "Update %date% %time%"
-if errorlevel 1 ( echo [ОШИБКА] Не удалось сохранить изменения ^(git commit^). & goto :fail )
-
-git push
-if errorlevel 1 (
-  echo.
-  echo [ОШИБКА] Не удалось отправить на GitHub.
-  echo   • нет интернета или нужно войти в GitHub — запустите файл ещё раз;
-  echo   • на GitHub есть изменения, которых нет здесь — выполните "git pull" и запустите снова.
-  goto :fail
-)
-
-echo.
-echo Изменения отправлены на GitHub. Это ещё НЕ подтверждение выпуска обновления.
-echo Обычно тесты и сборка занимают 10-15 минут, но могут идти дольше.
-echo Обновление появится только после успешных test, обеих build и publish.
-echo Если есть красный шаг или релиз остался Draft, автоматического обновления не будет.
-echo Проверить ход сборки: https://github.com/Busya228/wisebase-desktop/actions
+if errorlevel 1 goto :staged
+echo Локальные коммиты для отправки:
+git --no-pager log --oneline FETCH_HEAD..HEAD || goto :fail
+git status --short -- %FILES% || goto :fail
+git add --dry-run -- %FILES% || goto :fail
+git diff --quiet FETCH_HEAD HEAD
+if errorlevel 1 goto :ask
+git diff --quiet HEAD -- %FILES%
+if errorlevel 1 goto :ask
+git ls-files --error-unmatch -- %FILES% >nul 2>nul
+if errorlevel 1 goto :ask
+echo Все изменения из списка уже на GitHub. Проверьте Actions.
+goto :actions
+:ask
+echo Проверьте список выше. Отправка в main запускает выпуск для сотрудников.
+choice /c 12 /n /m "1 - отправить в Busya228/wisebase-desktop, 2 - отменить: "
+if not "%errorlevel%"=="1" goto :stop
+git add -- %FILES% || goto :fail
+git diff --cached --quiet
+if errorlevel 2 goto :fail
+if not errorlevel 1 goto :send
+git commit -m "WiseBase CRM: client archive and release verification by draft ID" --only -- %FILES%
+if errorlevel 1 goto :unstage
+:send
+git push "%REPO%" HEAD:refs/heads/main
+if errorlevel 1 goto :retry
+powershell.exe -NoProfile -NonInteractive -Command "$h=git rev-parse HEAD; $r=git ls-remote $env:REPO refs/heads/main; if($LASTEXITCODE -ne 0 -or !$r -or ($r -split '\s+')[0] -ne $h){exit 1}; Write-Host ('GitHub main = '+$h); exit 0"
+if errorlevel 1 goto :uncertain
+echo Коммит подтверждён на GitHub. Дождитесь успешного publish в Actions.
+:actions
+start "" "https://github.com/Busya228/wisebase-desktop/actions"
 goto :done
-
+:unstage
+git restore --staged -- %FILES%
+goto :fail
+:retry
+echo Git не подтвердил отправку. Коммит сохранён, повторите после устранения ошибки.
+goto :done
+:uncertain
+echo Отправка выполнена, но сверить main не удалось. Проверьте Actions.
+goto :actions
+:folder
+echo Поместите этот BAT с заменой в WiseBase-release рядом с main.js и app.
+goto :fail
+:nogit
+echo Git не найден в PATH.
+goto :fail
+:branch
+echo Требуется ветка main и Windows PowerShell.
+goto :fail
+:url
+echo Git меняет адрес репозитория или проверка PowerShell не прошла.
+goto :fail
+:staged
+echo В индексе уже есть изменения. Автоматический коммит остановлен.
+git diff --cached --stat
+goto :fail
+:diverged
+echo В main уже есть другие изменения. Требуется сверка.
 :fail
-echo.
-echo Выпуск НЕ выполнен.
+echo Отправка не выполнена. Сохраните сообщение выше.
+goto :done
+:stop
+echo Отменено.
 :done
 pause
 endlocal

@@ -246,7 +246,23 @@ function createAppMenu() {
 const ZOOM_STEP = 0.5;
 function zoomPercent(wc) { return Math.round(Math.pow(1.2, wc.getZoomLevel()) * 100); }
 
+function openIsolated(){
+  const partition='demo-'+require('crypto').randomUUID();
+  const isolated=session.fromPartition(partition,{cache:false});
+  const base='http://127.0.0.1:'+serverPort;
+  isolated.webRequest.onBeforeRequest((d,cb)=>cb({cancel:![base+'/index.html?isolated',base+'/vault.js'].includes(d.url)}));
+  isolated.setPermissionRequestHandler((wc,p,cb)=>cb(false));
+  isolated.setPermissionCheckHandler(()=>false);
+  isolated.on('will-download',e=>e.preventDefault());
+  const demo=new BrowserWindow({parent:mainWindow,width:1240,height:820,autoHideMenuBar:true,
+    webPreferences:{partition,sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false}});
+  demo.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  demo.webContents.on('will-navigate',e=>e.preventDefault());
+  demo.on('closed',()=>isolated.clearStorageData().catch(()=>{}));
+  demo.loadURL(base+'/index.html?isolated');
+}
 const DESKTOP_ACTIONS = {
+  sandbox:openIsolated,
   reload:        (w) => w.webContents.reload(),
   forceReload:   (w) => w.webContents.reloadIgnoringCache(),
   zoomIn:        (w) => w.webContents.setZoomLevel(w.webContents.getZoomLevel() + ZOOM_STEP),

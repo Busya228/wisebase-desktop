@@ -7,3 +7,14 @@ Git/
 test/node_modules/
 test/last-run-*.log
 supabase/tests/node_modules/
+
+*.wbvault
+*.xlsx
+*.xls
+*.csv
+.env
+.env.*
+*.pem
+*.key
+*.dump
+*.backup
