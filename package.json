@@ -1,7 +1,7 @@
 {
   "name": "wisebase-crm-desktop",
   "productName": "WiseBase CRM",
-  "version": "29.2.9",
+  "version": "29.2.10",
   "description": "WiseBase CRM — десктоп-версия (обёртка над веб-приложением)",
   "main": "main.js",
   "author": "WiseBase",
@@ -10,10 +10,8 @@
   "scripts": {
     "start": "electron .",
     "dist:win": "electron-builder --win --x64",
-    "dist:mac": "electron-builder --mac --x64 --arm64",
-    "dist": "electron-builder --win --mac",
-    "release:win": "electron-builder --win --x64 --publish always",
-    "release:mac": "electron-builder --mac --x64 --arm64 --publish always"
+    "dist": "electron-builder --win --x64",
+    "release:win": "electron-builder --win --x64 --publish always"
   },
   "dependencies": {
     "electron-updater": "^6.8.9"
@@ -72,22 +70,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "WiseBase CRM",
       "artifactName": "WiseBase-CRM-Setup-${version}.${ext}"
-    },
-    "mac": {
-      "target": [
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "icon": "build/icon.icns",
-      "category": "public.app-category.business",
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
-      "artifactName": "WiseBase-CRM-${version}-mac-${arch}.${ext}"
     },
     "portable": {
       "artifactName": "WiseBase-CRM-Portable-${version}.${ext}"

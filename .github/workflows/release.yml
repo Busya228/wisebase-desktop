@@ -76,17 +76,7 @@ jobs:
 
   build:
     needs: [version, test]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            script: dist:win
-            platform: win
-          - os: macos-latest
-            script: dist:mac
-            platform: mac
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -95,20 +85,19 @@ jobs:
       - run: npm ci
       - run: npm version ${{ needs.version.outputs.version }} --no-git-tag-version --allow-same-version
       - name: Build locally (no release uploads)
-        run: npm run ${{ matrix.script }} -- --publish never
+        run: npm run dist:win -- --publish never
       - name: Verify platform files and updater checksums
-        run: node scripts/verify-release-files.js dist ${{ needs.version.outputs.version }} ${{ matrix.platform }}
+        run: node scripts/verify-release-files.js dist ${{ needs.version.outputs.version }} win
       - name: Transfer verified build files
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.platform }}
+          name: desktop-win
           if-no-files-found: error
           retention-days: 7
           path: |
             dist/*.exe
-            dist/*.zip
             dist/*.blockmap
-            dist/*.yml
+            dist/latest.yml
 
   publish:
     needs: [version, build]
@@ -123,11 +112,10 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          pattern: desktop-*
-          merge-multiple: true
+          name: desktop-win
           path: release-files
-      - name: Verify complete Windows and macOS release
-        run: node scripts/verify-release-files.js release-files "$VERSION" all release-inventory.json
+      - name: Verify complete Windows release
+        run: node scripts/verify-release-files.js release-files "$VERSION" win release-inventory.json
       - name: Create draft and upload verified files (single publisher)
         shell: bash
         run: |

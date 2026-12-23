@@ -5,8 +5,8 @@ cd /d "%~dp0" || goto :fail
 if not exist ".git" goto :folder
 where git >nul 2>nul || goto :nogit
 set "REPO=https://github.com/Busya228/wisebase-desktop.git"
-set "FILES=.github/workflows/release.yml .gitignore ARCHIVE-RU.md RELEASE_NOTES.md app/index.html app/sw.js app/vault.js main.js package-lock.json package.json publish-update.bat supabase/08_archive.sql supabase/tests/archive.sql test/archive.js"
-echo WiseBase CRM - публикация Fix2
+set "FILES=.github/workflows/release.yml .gitignore ARCHIVE-RU.md RELEASE_NOTES.md app/index.html app/sw.js app/vault.js main.js package-lock.json package.json publish-update.bat supabase/08_archive.sql supabase/tests/archive.sql test/archive.js scripts/verify-release-files.js test/release-files.js README.md"
+echo WiseBase CRM - публикация для Windows x64
 echo Назначение: %REPO%  ветка main
 git symbolic-ref --quiet --short HEAD
 if errorlevel 1 goto :branch
@@ -46,7 +46,7 @@ git add -- %FILES% || goto :fail
 git diff --cached --quiet
 if errorlevel 2 goto :fail
 if not errorlevel 1 goto :send
-git commit -m "WiseBase CRM: client archive and release verification by draft ID" --only -- %FILES%
+git commit -m "WiseBase CRM: Windows x64 release" --only -- %FILES%
 if errorlevel 1 goto :unstage
 :send
 git push "%REPO%" HEAD:refs/heads/main
